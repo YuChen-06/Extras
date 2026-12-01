@@ -1,0 +1,37 @@
+name: FastFlowLM Windows manifest smoke
+on:
+  push:
+    branches: [test/fastflowlm-1.0.14-windows]
+    paths: ['.github/workflows/fastflowlm-windows-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  scoop:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Install, check, and uninstall the local manifest
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:SCOOP = Join-Path $env:RUNNER_TEMP 'fastflowlm-scoop'
+          $env:SCOOP_GLOBAL = Join-Path $env:RUNNER_TEMP 'fastflowlm-scoop-global'
+          $env:SCOOP_CACHE = Join-Path $env:RUNNER_TEMP 'fastflowlm-scoop-cache'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-scoop.ps1'
+          Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ScoopInstaller/Install/master/install.ps1 -OutFile $installer
+          & $installer -RunAsAdmin -ScoopDir $env:SCOOP -ScoopGlobalDir $env:SCOOP_GLOBAL
+          $scoop = Join-Path $env:SCOOP 'shims\scoop.ps1'
+          if (-not (Test-Path $scoop)) { throw 'Scoop shim not found' }
+          $p = Join-Path $env:RUNNER_TEMP 'fastflowlm.json'
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/YuChen-06/Extras/$env:GITHUB_SHA/bucket/fastflowlm.json" -OutFile $p
+          & $scoop install $p
+          $app = Join-Path $env:SCOOP 'apps\fastflowlm\current\flm.exe'
+          $shim = Join-Path $env:SCOOP 'shims\flm.exe'
+          if (-not (Test-Path $app) -or -not (Test-Path $shim)) { throw 'Expected executable and shim are missing' }
+          $version = & $shim version | Out-String
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '1\.0\.14') { throw "Unexpected version: $version" }
+          Write-Host $version
+          & $scoop uninstall fastflowlm
+          if (Test-Path $shim) { throw 'FastFlowLM shim survived uninstall' }
